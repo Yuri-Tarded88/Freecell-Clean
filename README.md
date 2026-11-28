@@ -1,12 +1,13 @@
 # FreeCell
 
-An offline FreeCell for Android with a dark theme, drawn card art, a solver-backed hint button, unlimited undo, statistics, and your own photos as the table background. It is a small web app (plain HTML/CSS/JS, no build step) wrapped as an APK with [Capacitor](https://capacitorjs.com). GitHub Actions builds and releases the APK for you.
+An offline FreeCell for Android that plays in portrait or landscape, with a dark theme, drawn card art, a solver-backed hint button, unlimited undo, statistics, and your own photos as the table background. It is a small web app (plain HTML/CSS/JS, no build step) wrapped as an APK with [Capacitor](https://capacitorjs.com). GitHub Actions builds and releases the APK for you.
 
 ## What's in the game
 
 - **Deals are numbered like classic Windows FreeCell** (1 – 1,000,000). Every deal from 1 to 32,000 can be won except #11982. Tap the deal number to replay one.
 - **Hint** runs a real solver in a background thread. It highlights the card to move (brass) and where it goes (mint). If you follow the hint, the next hints are instant. If you wander off the solution it re-solves from where you are, and says so when a position can no longer be won.
 - **Undo** is unlimited and survives closing the app.
+- **Portrait and landscape**: the board rearranges itself when you turn the phone (in landscape the free cells sit on the left, the foundations on the right and the columns fill the middle, so the cards get bigger). Settings → **Screen** can follow your phone's rotation (Auto), or lock the game to Portrait or Landscape even when your phone's rotation lock is on.
 - **Moves**: drag a card or a run, or just tap it and it goes to the best place (foundation → column → free cell). Sequences move together within the usual (free cells + 1) × 2^(empty columns) limit. Safe cards go to the foundations automatically (switch off in Settings), and a deal that is trivially won finishes itself.
 - **Statistics**: played, won, lost, win rate, streaks, best time, fewest moves, average win time, hints and undos used, and the last 12 deals.
 - **Table**: five built-in tables or **your own photo** (Settings → Photo). Photos are shrunk and stored on the phone, with Dim and Blur sliders so the cards stay readable.
@@ -71,10 +72,12 @@ www/                 the game (this is what ends up in the APK)
   js/rules.js        FreeCell rules, deal numbering, auto-move logic (pure, tested)
   js/solver.js       hint solver (weighted best-first search, runs in solver-worker.js)
   js/cards.js        suit shapes, pip layouts and face cards as SVG
+  js/layout.js       where every slot goes in portrait and landscape (pure maths, tested)
   js/store.js        settings, saved game and statistics (localStorage), photo (IndexedDB)
   js/ui.js           board layout, dragging, hint highlights
   js/app.js          game flow, dialogs, undo, hints, statistics
 android/             the Capacitor Android project (committed; `cap sync` refreshes the web copy)
+                     FreeCellScreenPlugin.java is the small plugin behind Settings → Screen
 tests/               node:test suites  (npm test)
 tools/               serve.js (dev server), make-icons.js (regenerate icons), bench-solver.js
 ci/debug.keystore    fallback signing key (see Signing)

@@ -12,7 +12,7 @@ test('www/js/capacitor.js matches the installed @capacitor/core (run: npm run ve
 test('index.html loads every script it needs, in a sensible order', () => {
   const html = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['js/capacitor.js', 'js/version.js', 'js/rules.js', 'js/cards.js', 'js/solver.js', 'js/store.js', 'js/ui.js', 'js/app.js']);
+  assert.deepEqual(scripts, ['js/capacitor.js', 'js/version.js', 'js/rules.js', 'js/cards.js', 'js/solver.js', 'js/store.js', 'js/layout.js', 'js/ui.js', 'js/app.js']);
   for (const s of scripts) assert.ok(fs.existsSync(path.join(root, 'www', s)), s + ' exists');
   assert.ok(fs.existsSync(path.join(root, 'www/js/solver-worker.js')));
 });

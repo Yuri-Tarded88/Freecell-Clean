@@ -13,7 +13,7 @@
     { id: 'slate', name: 'Slate', css: 'linear-gradient(160deg, #343c45, #171b20)' },
     { id: 'black', name: 'Black', css: 'linear-gradient(#000, #000)' }
   ];
-  const DEFAULTS = { autoMove: true, fourColor: false, darkCards: false, bg: 'felt', dim: 0, blur: 0 };
+  const DEFAULTS = { autoMove: true, fourColor: false, darkCards: false, bg: 'felt', dim: 0, blur: 0, orientation: 'auto' };
   let settings = Object.assign({}, DEFAULTS, LS.get('settings', {}));
   let stats = Store.loadStats();
   let game = null, busy = false, autoTimer = 0, plan = null, thinking = false;
@@ -99,9 +99,20 @@
     } catch (e) { /* the Back button then keeps its default behaviour */ }
   }
 
+  // Screen rotation: 'auto' follows the phone's rotation setting, 'portrait' / 'landscape' lock it.
+  // The native side is a tiny plugin in MainActivity (FreeCellScreenPlugin.java); on the web there is nothing to do.
+  let ScreenPlugin = null;
+  try { if (Cap && Cap.isNativePlatform && Cap.isNativePlatform() && register) ScreenPlugin = register('FreeCellScreen'); } catch (e) { ScreenPlugin = null; }
+  function applyOrientation() {
+    if (!ScreenPlugin) return;
+    try { Promise.resolve(ScreenPlugin.setMode({ mode: settings.orientation })).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+
   // ---- HUD / buttons -----------------------------------------------------------------------
   function hud() {
-    $('#gameNo').textContent = '#' + game.number;
+    const no = $('#gameNo');
+    no.textContent = '#' + game.number;
+    no.classList.toggle('long', no.textContent.length > 7);
     $('#moves').textContent = game.moves;
     $('#time').textContent = fmtTime(elapsedMs());
   }
@@ -164,14 +175,16 @@
     const sw = (id, label, sub) => '<label class="row"><span><b>' + label + '</b><small>' + sub + '</small></span><input type="checkbox" id="' + id + '" class="switch"></label>';
     openModal({
       title: 'Settings', cls: 'tall',
-      html: sw('sAuto', 'Auto-move to foundation', 'Plays cards that are safely out of the way') +
+      html: '<div class="set-grid">' +
+        (ScreenPlugin ? '<div class="row stack"><span><b>Screen</b><small>Auto follows your phone’s rotation setting</small></span><div class="seg" id="sOri"></div></div>' : '') +
+        sw('sAuto', 'Auto-move to foundation', 'Plays cards that are safely out of the way') +
         sw('s4c', 'Four-colour suits', 'Green clubs, blue diamonds') +
-        sw('sDark', 'Dark cards', 'Charcoal card faces') +
+        sw('sDark', 'Dark cards', 'Charcoal card faces') + '</div>' +
         '<h3>Table</h3><div class="swatches" id="swatches"></div>' +
         '<div class="photo-actions"><button class="btn small" id="pickPhoto">Choose photo…</button><button class="btn small ghost" id="rmPhoto">Remove photo</button></div>' +
         '<input type="file" id="fileBg" accept="image/*" hidden>' +
-        '<div class="row slider"><span>Dim</span><input type="range" id="sDim" min="0" max="85"></div>' +
-        '<div class="row slider"><span>Blur</span><input type="range" id="sBlur" min="0" max="14"></div>' +
+        '<div class="sliders"><div class="row slider"><span>Dim</span><input type="range" id="sDim" min="0" max="85"></div>' +
+        '<div class="row slider"><span>Blur</span><input type="range" id="sBlur" min="0" max="14"></div></div>' +
         '<p class="about">FreeCell ' + VERSION + ' · plays fully offline · no ads, no tracking</p>',
       actions: [{ label: 'Done', kind: 'primary' }],
       onOpen: (w) => {
@@ -179,6 +192,19 @@
         check('#sAuto', 'autoMove'); check('#s4c', 'fourColor'); check('#sDark', 'darkCards');
         const range = (sel, key) => { const i = $(sel, w); i.value = settings[key]; i.oninput = () => { settings[key] = +i.value; applyBackground(); }; i.onchange = saveSettings; };
         range('#sDim', 'dim'); range('#sBlur', 'blur');
+        const ori = $('#sOri', w);
+        if (ori) {
+          [['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']].forEach((o) => {
+            const b = document.createElement('button');
+            b.textContent = o[1];
+            b.className = settings.orientation === o[0] ? 'on' : '';
+            b.onclick = () => {
+              settings.orientation = o[0]; saveSettings(); applyOrientation();
+              ori.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+            };
+            ori.appendChild(b);
+          });
+        }
         const draw = () => {
           const box = $('#swatches', w);
           box.innerHTML = '';
@@ -459,6 +485,7 @@
     document.body.insertAdjacentHTML('afterbegin', FC.SPRITE);
     Board.init($('#board'), { onTap: onTap, onMove: (mv) => doMove(mv, false), onFail: onFail, onBlank: onBlank });
     applyLook();
+    applyOrientation();
     applyBackground();
     loadPhoto().then(() => {
       if (settings.bg === 'photo' && !photoUrl) { settings.bg = 'felt'; saveSettings(); } // photo vanished (storage cleared)

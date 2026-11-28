@@ -38,25 +38,38 @@
     this.bind();
     if (window.ResizeObserver) new ResizeObserver(() => this.resize()).observe(el);
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
+    document.addEventListener('focusout', () => setTimeout(() => this.resize(), 250));
   };
 
-  Board.colX = function (i) { return this.m.x0 + i * (this.m.cw + this.m.gap); };
+  // Landscape/portrait follows the device, but not while the on-screen keyboard is up
+  // (the keyboard shrinks the view and would otherwise flip a portrait phone into "landscape").
+  const typing = () => { const a = document.activeElement; return !!a && a.tagName === 'INPUT' && (a.type === 'number' || a.type === 'text'); };
+  Board.syncMode = function () {
+    if (typing()) return;
+    document.body.classList.toggle('landscape', window.innerWidth > window.innerHeight);
+  };
+
+  Board.cancelDrag = function () {
+    const d = this.drag;
+    this.drag = null;
+    if (d && d.on) this.snapBack(d.group);
+  };
 
   Board.resize = function () {
+    if (typing()) return;
+    this.syncMode();
     const W = this.el.clientWidth, H = this.el.clientHeight;
     if (!W || !H) return;
-    if (this.m && this.m.W === W && this.m.H === H) return;
-    const gap = Math.max(3, Math.min(12, Math.round(W * 0.013)));
-    let cw = Math.min(Math.floor((W - gap * 9) / 8), 132);
-    const fits = (w) => { const h = Math.round(w * 1.42); return gap + h + gap * 2.2 + h + 12 * Math.max(15, h * 0.2) <= H; };
-    while (cw > 26 && !fits(cw)) cw--;
-    const ch = Math.round(cw * 1.42);
-    const m = (this.m = { W: W, H: H, gap: gap, cw: cw, ch: ch, x0: Math.round((W - (8 * cw + 7 * gap)) / 2), topY: gap, tabY: Math.round(gap + ch + gap * 2.2) });
-    this.el.style.setProperty('--cw', cw + 'px');
-    this.el.style.setProperty('--ch', ch + 'px');
-    this.slots.free.forEach((s, i) => put(s, this.colX(i), m.topY));
-    for (let s = 0; s < 4; s++) put(this.slots.found[s], this.colX(4 + FOUND_SLOT[s]), m.topY);
-    this.slots.col.forEach((s, i) => put(s, this.colX(i), m.tabY));
+    const mode = document.body.classList.contains('landscape') ? 'landscape' : 'portrait';
+    if (this.m && this.m.W === W && this.m.H === H && this.m.mode === mode) return;
+    this.cancelDrag();
+    const m = (this.m = FC.computeLayout(mode, W, H));
+    this.el.style.setProperty('--cw', m.cw + 'px');
+    this.el.style.setProperty('--ch', m.ch + 'px');
+    this.slots.free.forEach((s, i) => put(s, m.free[i].x, m.free[i].y));
+    for (let s = 0; s < 4; s++) put(this.slots.found[s], m.found[FOUND_SLOT[s]].x, m.found[FOUND_SLOT[s]].y);
+    this.slots.col.forEach((s, i) => put(s, m.col[i].x, m.col[i].y));
     if (this.state) this.layout(this.state, { instant: true });
   };
 
@@ -79,13 +92,17 @@
         el._zt = setTimeout(() => { el.style.zIndex = pos[card].z; }, 340);
       } else el.style.zIndex = z;
     };
-    for (let i = 0; i < 4; i++) if (st.free[i] >= 0) place(st.free[i], this.colX(i), m.topY, 10, 0);
-    for (let s = 0; s < 4; s++) for (let r = 0; r < st.found[s]; r++) place((r << 2) | s, this.colX(4 + FOUND_SLOT[s]), m.topY, 10 + r, 0);
-    const avail = m.H - m.tabY - m.ch - 4, maxOff = Math.round(m.ch * 0.55);
+    for (let i = 0; i < 4; i++) if (st.free[i] >= 0) place(st.free[i], m.free[i].x, m.free[i].y, 10, 0);
+    for (let s = 0; s < 4; s++) {
+      const f = m.found[FOUND_SLOT[s]];
+      for (let r = 0; r < st.found[s]; r++) place((r << 2) | s, f.x, f.y, 10 + r, 0);
+    }
+    const maxOff = Math.round(m.ch * 0.55);
     for (let i = 0; i < 8; i++) {
-      const col = st.cols[i], n = col.length;
+      const col = st.cols[i], n = col.length, c = m.col[i];
+      const avail = m.tabBottom - c.y - m.ch;
       const off = (this.off[i] = n > 1 ? Math.max(8, Math.min(maxOff, Math.floor(avail / (n - 1)))) : maxOff);
-      for (let j = 0; j < n; j++) place(col[j], this.colX(i), m.tabY + j * off, 20 + j, opts.deal ? (j * 8 + i) * 16 : 0);
+      for (let j = 0; j < n; j++) place(col[j], c.x, c.y + j * off, 20 + j, opts.deal ? (j * 8 + i) * 16 : 0);
     }
     if (still) { void board.offsetWidth; board.classList.remove('noanim'); }
   };
@@ -126,10 +143,10 @@
       if (!why) { if (a > bestA) { bestA = a; best = mv; } } else if (a > failA) { failA = a; fail = why; }
     };
     if (n === 1) {
-      for (let i = 0; i < 4; i++) consider({ z: FREE, i: i }, this.colX(i), m.topY, m.cw, m.ch);
-      for (let s = 0; s < 4; s++) consider({ z: FOUND, i: s }, this.colX(4 + FOUND_SLOT[s]), m.topY, m.cw, m.ch);
+      for (let i = 0; i < 4; i++) consider({ z: FREE, i: i }, m.free[i].x, m.free[i].y, m.cw, m.ch);
+      for (let s = 0; s < 4; s++) consider({ z: FOUND, i: s }, m.found[FOUND_SLOT[s]].x, m.found[FOUND_SLOT[s]].y, m.cw, m.ch);
     }
-    for (let j = 0; j < 8; j++) consider({ z: COL, i: j }, this.colX(j), m.tabY, m.cw, m.H - m.tabY);
+    for (let j = 0; j < 8; j++) consider({ z: COL, i: j }, m.col[j].x, m.col[j].y, m.cw, m.H - m.col[j].y);
     const need = m.cw * m.ch * 0.2;
     if (best && bestA >= need) return { move: best };
     return failA >= need * 1.5 ? { fail: fail, n: n } : null;

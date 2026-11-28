@@ -82,15 +82,16 @@ button { font-family: inherit; touch-action: manipulation; cursor: pointer; }
 /* dialogs */
 .modal { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-end; justify-content: center; background: rgba(2, 6, 9, .64); opacity: 0; pointer-events: none; transition: opacity .2s; }
 .modal.open { opacity: 1; pointer-events: auto; }
-.sheet { width: min(100%, 470px); max-height: 86%; overflow: auto; padding: 20px 18px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--sheet); border-radius: 24px 24px 0 0; border-top: 1px solid rgba(255, 255, 255, .09);
+.sheet { display: flex; flex-direction: column; width: min(100%, 470px); max-height: 90%; overflow: hidden; padding: 20px 18px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--sheet); border-radius: 24px 24px 0 0; border-top: 1px solid rgba(255, 255, 255, .09);
   box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); transform: translateY(28px); transition: transform .25s cubic-bezier(.22, .8, .26, 1); }
 .modal.open .sheet { transform: none; }
 @media (min-width: 640px) { .modal { align-items: center; } .sheet { border-radius: 24px; border: 1px solid rgba(255, 255, 255, .09); } }
-.sheet h2 { margin: 0 0 12px; font: 700 24px/1.15 var(--font-num); letter-spacing: .005em; }
+.sheet .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sheet h2 { flex: none; margin: 0 0 12px; font: 700 24px/1.15 var(--font-num); letter-spacing: .005em; }
 .sheet h3 { margin: 18px 0 8px; font: 700 11px/1 var(--font-ui); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 .note { margin: 0 0 14px; font-size: 14.5px; line-height: 1.45; color: rgba(236, 230, 214, .82); }
 .note.ok { color: var(--brass); font-weight: 600; }
-.actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.actions { flex: none; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .btn { width: 100%; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .13); background: rgba(255, 255, 255, .05); color: var(--text); font: 600 15px/1.2 var(--font-ui); }
 .btn:active { background: rgba(255, 255, 255, .11); }
 .btn.primary { background: var(--brass); border-color: transparent; color: #1c1508; }
@@ -127,3 +128,37 @@ button { font-family: inherit; touch-action: manipulation; cursor: pointer; }
 .winstats div { text-align: center; } .winstats b { display: block; font: 700 28px/1.1 var(--font-num); } .winstats span { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) { .card { transition-duration: .01s; } .card.hint-src, .card.hint-dst, .slot.hint-dst { animation: none; } }
+
+/* orientation setting */
+.row.stack { flex-direction: column; align-items: stretch; gap: 10px; }
+.seg { display: flex; gap: 3px; padding: 3px; border-radius: 13px; background: rgba(255, 255, 255, .07); }
+.seg button { flex: 1; padding: 10px 6px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 14px/1 var(--font-ui); }
+.seg button.on { background: var(--brass); color: #1c1508; }
+
+/* ---------- landscape: deal info on the left rail, buttons on the right rail, board in the middle ---------- */
+body.landscape #app { flex-direction: row; }
+body.landscape #hud { flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 20px; width: 88px; padding: 8px 6px; background: linear-gradient(to right, rgba(6, 11, 15, .72), rgba(6, 11, 15, .2)); }
+body.landscape .hud-item, body.landscape .hud-item.mid, body.landscape .hud-item.end { align-items: center; min-width: 0; text-align: center; }
+body.landscape .hud-val { font-size: 19px; white-space: nowrap; }
+body.landscape .hud-val.long { font-size: 14px; }
+body.landscape #board { flex: 1; min-width: 0; min-height: 0; }
+body.landscape #toolbar { flex: none; flex-direction: column; width: 74px; padding: 6px 5px; border-top: 0; border-left: 1px solid rgba(255, 255, 255, .07); background: linear-gradient(to left, rgba(6, 11, 15, .94), rgba(6, 11, 15, .6)); }
+body.landscape #toolbar button { flex: 1; min-height: 0; padding: 2px 0; justify-content: center; }
+body.landscape #toolbar svg { width: 24px; height: 24px; }
+body.landscape #toast { bottom: 6px; padding: 8px 16px; font-size: 13px; }
+body.landscape .modal { align-items: center; }
+body.landscape .sheet { width: min(94%, 580px); max-height: 94%; padding: 14px 18px 12px; border-radius: 22px; border: 1px solid rgba(255, 255, 255, .09); transform: translateY(12px); }
+body.landscape .sheet h2 { margin-bottom: 8px; font-size: 21px; }
+body.landscape .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+body.landscape .actions .btn { padding: 11px 12px; }
+body.landscape .actions .btn.primary { grid-column: 1 / -1; }
+body.landscape .stats { grid-template-columns: repeat(4, 1fr); }
+body.landscape .stat b { font-size: 18px; }
+body.landscape .note { margin-bottom: 8px; }
+body.landscape .swatches { grid-template-columns: repeat(6, 1fr); }
+body.landscape .swatch { height: 50px; }
+
+body.landscape .set-grid, body.landscape .sliders { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+body.landscape .row { padding: 9px 2px; }
+body.landscape .sheet h3 { margin: 12px 0 6px; }
+body.landscape .about { margin-top: 10px; }
