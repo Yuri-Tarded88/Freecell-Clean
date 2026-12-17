@@ -9,4 +9,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FreeCellScreenPlugin.class);
         super.onCreate(savedInstanceState);
     }
+
+    /** After a dialog, the notification shade or another app, bring the bars back to their hidden state. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && FreeCellScreenPlugin.fullscreen) {
+            FreeCellScreenPlugin.applyFullscreen(this);
+        }
+    }
 }

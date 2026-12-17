@@ -6,7 +6,10 @@
   const FOUND_ORDER = [3, 2, 0, 1]; // foundation slots left to right: spades, hearts, clubs, diamonds
   const FOUND_SLOT = [2, 3, 1, 0];  // suit -> slot index
 
-  const Board = { el: null, h: {}, cards: [], slots: { free: [], found: [], col: [] }, m: null, state: null, pos: [], off: [], locked: false, drag: null, hintEls: [] };
+  // how much of each overlapped card stays visible, as a share of the card height
+  const STRIP = { modern: 0.55, classic: 0.42, jumbo: 0.46 };
+
+  const Board = { el: null, h: {}, cards: [], slots: { free: [], found: [], col: [] }, m: null, state: null, pos: [], off: [], locked: false, drag: null, hintEls: [], badges: [] };
 
   const overlap = (ax, ay, aw, ah, bx, by, bw, bh) => {
     const w = Math.min(ax + aw, bx + bw) - Math.max(ax, bx), h = Math.min(ay + ah, by + bh) - Math.max(ay, by);
@@ -50,6 +53,15 @@
     document.body.classList.toggle('landscape', window.innerWidth > window.innerHeight);
   };
 
+  Board.setStyle = function (style) {
+    FC.cardStyle = style;
+    const cl = document.body.classList;
+    cl.remove('cs-modern', 'cs-classic', 'cs-jumbo');
+    cl.add('cs-' + FC.cardStyle);
+    for (let c = 0; c < 52; c++) this.cards[c].innerHTML = FC.cardSVG(c, FC.cardStyle);
+    if (this.state && this.m) this.layout(this.state, { instant: true });
+  };
+
   Board.cancelDrag = function () {
     const d = this.drag;
     this.drag = null;
@@ -64,6 +76,7 @@
     const mode = document.body.classList.contains('landscape') ? 'landscape' : 'portrait';
     if (this.m && this.m.W === W && this.m.H === H && this.m.mode === mode) return;
     this.cancelDrag();
+    this.stopDemo();
     const m = (this.m = FC.computeLayout(mode, W, H));
     this.el.style.setProperty('--cw', m.cw + 'px');
     this.el.style.setProperty('--ch', m.ch + 'px');
@@ -97,7 +110,7 @@
       const f = m.found[FOUND_SLOT[s]];
       for (let r = 0; r < st.found[s]; r++) place((r << 2) | s, f.x, f.y, 10 + r, 0);
     }
-    const maxOff = Math.round(m.ch * 0.55);
+    const maxOff = (this.maxOff = Math.round(m.ch * (STRIP[FC.cardStyle] || 0.55)));
     for (let i = 0; i < 8; i++) {
       const col = st.cols[i], n = col.length, c = m.col[i];
       const avail = m.tabBottom - c.y - m.ch;
@@ -215,14 +228,27 @@
 
   // ---- feedback -----------------------------------------------------------------------------
   Board.clearHint = function () {
-    this.hintEls.forEach((n) => n.classList.remove('hint-src', 'hint-dst'));
+    this.stopDemo();
+    this.hintEls.forEach((n) => { n.classList.remove('hint-src', 'hint-dst'); n.removeAttribute('data-opt'); });
     this.hintEls = [];
+    (this.badges || []).forEach((b) => b.remove());
+    this.badges = [];
   };
-  Board.showHint = function (st, mv) {
+  Board.showHint = function (st, mv, num) {
     this.clearHint();
     const mark = (n, cls) => { n.classList.add(cls); this.hintEls.push(n); };
     const src = mv.from.z === COL ? st.cols[mv.from.i].slice(st.cols[mv.from.i].length - mv.n) : [st.free[mv.from.i]];
     src.forEach((c) => mark(this.cards[c], 'hint-src'));
+    if (num) {
+      // numbered badge (option 1 / option 2) on the first card to move; its own element so neighbouring cards never cover it
+      this.cards[src[0]].setAttribute('data-opt', num);
+      const p = this.pos[src[0]], b = document.createElement('div');
+      b.className = 'hint-badge';
+      b.textContent = num;
+      b.style.transform = 'translate3d(' + (p.x + this.m.cw - 13) + 'px,' + (p.y - 9) + 'px,0)';
+      this.el.appendChild(b);
+      this.badges.push(b);
+    }
     if (mv.to.z === COL) {
       const d = st.cols[mv.to.i];
       mark(d.length ? this.cards[d[d.length - 1]] : this.slots.col[mv.to.i], 'hint-dst');
@@ -231,6 +257,50 @@
       const f = st.found[mv.to.i];
       mark(f ? this.cards[((f - 1) << 2) | mv.to.i] : this.slots.found[mv.to.i], 'hint-dst');
     }
+  };
+
+  // A ghost copy of the card(s) glides from where they are to where the hint says they go, then fades; repeats.
+  Board.stopDemo = function () {
+    clearTimeout(this._demoT);
+    this._demoRun = (this._demoRun || 0) + 1;
+    (this.ghosts || []).forEach((g) => g.remove());
+    this.ghosts = [];
+  };
+  Board.demoMove = function (st, mv, loops) {
+    this.stopDemo();
+    const m = this.m;
+    if (!m || !this.pos.length) return;
+    const run = this._demoRun, ids = mv.from.z === COL ? st.cols[mv.from.i].slice(st.cols[mv.from.i].length - mv.n) : [st.free[mv.from.i]];
+    let end, step = 0;
+    if (mv.to.z === COL) {
+      const c = m.col[mv.to.i], len = st.cols[mv.to.i].length;
+      step = this.off[mv.to.i] || this.maxOff;
+      end = { x: c.x, y: c.y + len * step };
+    } else end = mv.to.z === FREE ? m.free[mv.to.i] : m.found[FOUND_SLOT[mv.to.i]];
+    const ghosts = (this.ghosts = ids.map((c) => {
+      const g = this.cards[c].cloneNode(true);
+      g.className = 'card ghost s' + (c & 3);
+      g.removeAttribute('data-id'); g.removeAttribute('data-opt');
+      this.el.appendChild(g);
+      return g;
+    }));
+    const at = (g, x, y) => { g.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'; };
+    const later = (ms, fn) => { this._demoT = setTimeout(() => { if (run === this._demoRun) fn(); }, ms); };
+    const cycle = (k) => {
+      ghosts.forEach((g, i) => { g.style.transition = 'none'; g.style.opacity = '0'; at(g, this.pos[ids[i]].x, this.pos[ids[i]].y); });
+      void this.el.offsetWidth;
+      later(40, () => {
+        ghosts.forEach((g) => { g.style.transition = 'opacity .18s'; g.style.opacity = '.96'; });
+        later(260, () => {
+          ghosts.forEach((g, i) => { g.style.transition = 'transform .75s cubic-bezier(.45,.05,.2,1)'; at(g, end.x, end.y + i * step); });
+          later(1000, () => {
+            ghosts.forEach((g) => { g.style.transition = 'opacity .25s'; g.style.opacity = '0'; });
+            if (k + 1 < (loops || 2)) later(480, () => cycle(k + 1));
+          });
+        });
+      });
+    };
+    cycle(0);
   };
   Board.shake = function (ids) {
     ids.forEach((c) => {

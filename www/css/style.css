@@ -1,17 +1,23 @@
+@font-face { font-family: "Barlow Condensed"; src: url("../fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "Fraunces"; src: url("../fonts/fraunces-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-num: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-idx: "Barlow Condensed", "Arial Narrow", sans-serif-condensed, Arial, sans-serif;
   --night: #0c1318; --sheet: #111a21;
   --face-1: #f6f1e5; --face-2: #e5dec9; --edge: rgba(24, 20, 10, .55);
   --ink: #1a2230; --rose: #c42f3c; --frame: rgba(26, 34, 48, .35);
   --brass: #e3b95d; --mint: #7be0d0; --text: #ece6d6; --muted: #93a0aa;
 }
-/* suit colours live on body so the dark-card overrides below can reach them */
-body { --c-clubs: var(--ink); --c-spades: var(--ink); --c-hearts: var(--rose); --c-diamonds: var(--rose); }
-body.fourcolor { --c-clubs: #1f7a45; --c-diamonds: #2866c9; }
-body.darkcards { --face-1: #232b36; --face-2: #181e27; --edge: rgba(255, 255, 255, .17); --ink: #e9e4d6; --rose: #ff6f78; --frame: rgba(233, 228, 214, .3); }
-body.darkcards.fourcolor { --c-clubs: #58c98a; --c-diamonds: #6aa6ff; }
+/* A "style scope" is the body (the real board) or a picker tile (.fan). Each carries its own face and suit colours,
+   so the tiles in Settings always preview their style correctly. */
+.cs-modern { --face-1: #f6f1e5; --face-2: #e5dec9; --edge: rgba(24, 20, 10, .55); --ink: #1a2230; --rose: #c42f3c; --frame: rgba(26, 34, 48, .35); }
+/* Classic and Jumbo use pure white faces with crisp black and red */
+.cs-classic, .cs-jumbo { --face-1: #ffffff; --face-2: #fbfbf8; --edge: rgba(0, 0, 0, .62); --ink: #0e1014; --rose: #d4141d; --frame: #2a3f8f; }
+body, .fan { --c-clubs: var(--ink); --c-spades: var(--ink); --c-hearts: var(--rose); --c-diamonds: var(--rose); }
+body.fourcolor, body.fourcolor .fan { --c-clubs: #1f7a45; --c-diamonds: #2866c9; }
+body.darkcards, body.darkcards .cs-modern, body.darkcards .cs-classic, body.darkcards .cs-jumbo { --face-1: #232b36; --face-2: #181e27; --edge: rgba(255, 255, 255, .17); --ink: #e9e4d6; --rose: #ff6f78; --frame: rgba(233, 228, 214, .3); }
+body.darkcards.fourcolor, body.darkcards.fourcolor .fan { --c-clubs: #58c98a; --c-diamonds: #6aa6ff; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; background: var(--night); color: var(--text); overflow: hidden; overscroll-behavior: none;
@@ -48,6 +54,8 @@ button { font-family: inherit; touch-action: manipulation; cursor: pointer; }
 .card .rk { font-family: var(--font-num); font-weight: 800; font-size: 32px; text-anchor: middle; fill: currentColor; }
 .card .fl { font-family: var(--font-num); font-weight: 800; font-size: 50px; text-anchor: middle; fill: currentColor; }
 .card .frame { fill: none; stroke: var(--frame); stroke-width: 1.6; }
+.card .cframe { fill: none; stroke: var(--frame); stroke-width: 1.1; }
+.card .ci, .card .cj { font-family: var(--font-idx); font-weight: 700; fill: currentColor; text-anchor: start; }
 .card use { fill: currentColor; }
 .card.dragging { transition: none !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 1px var(--edge), 0 10px 24px rgba(0, 0, 0, .55); }
 .card.shake { animation: shake .4s; }
@@ -162,3 +170,16 @@ body.landscape .set-grid, body.landscape .sliders { display: grid; grid-template
 body.landscape .row { padding: 9px 2px; }
 body.landscape .sheet h3 { margin: 12px 0 6px; }
 body.landscape .about { margin-top: 10px; }
+
+/* hint: numbered badge on the card to move, the ghost that shows the move, and the pill in the toast */
+.hint-badge { position: absolute; left: 0; top: 0; z-index: 700; width: 20px; height: 20px; border-radius: 50%; background: var(--brass); color: #1c1508; font: 800 12px/20px var(--font-ui); text-align: center; box-shadow: 0 1px 5px rgba(0, 0, 0, .55); pointer-events: none; }
+.card.ghost { z-index: 850; pointer-events: none; opacity: 0; transition: none; animation: none; will-change: transform, opacity; box-shadow: 0 12px 28px rgba(0, 0, 0, .55), 0 0 0 2.5px var(--brass); }
+.opt { display: inline-block; width: 20px; height: 20px; margin-right: 9px; border-radius: 50%; background: var(--brass); color: #1c1508; font: 800 12px/20px var(--font-ui); text-align: center; vertical-align: 1px; }
+
+/* card faces picker in Settings */
+.faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.face { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 12px 4px 9px; border-radius: 14px; border: 2px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: var(--text); font: 600 12.5px/1 var(--font-ui); }
+.face em { font-style: normal; letter-spacing: .05em; }
+.face.on { border-color: var(--brass); box-shadow: 0 0 0 2px rgba(227, 185, 93, .3); }
+.face .fan { position: relative; display: block; width: 73px; height: 65px; --cw: 46px; --ch: 65px; }
+.face .fan .card { transition: none; }

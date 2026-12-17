@@ -274,6 +274,54 @@
     return fallback;
   }
 
+  const sameMove = (st, a, b) => {
+    if (a.from.z !== b.from.z || a.to.z !== b.to.z || a.n !== b.n) return false;
+    const fa = a.from.z === FREE ? st.free[a.from.i] : a.from.i, fb = b.from.z === FREE ? st.free[b.from.i] : b.from.i;
+    return fa === fb && (a.to.z === FREE || a.to.i === b.to.i); // any free cell counts as the same destination
+  };
+
+  /* solveAlternative(state, avoidMove, {maxMs, perNodes, maxCandidates}) ->
+       { status: 'solved', move, moves, nodes, ms }  or  { status: 'none', nodes, ms }
+     Looks for a DIFFERENT first move than avoidMove that still leaves a position the solver can win.
+     Candidates are tried most-promising first (foundation, then column moves, free-cell moves last); the first
+     one that wins is returned, together with the solver's moves for the rest of the game. */
+  function solveAlternative(st, avoid, opts) {
+    opts = opts || {};
+    const t0 = Date.now(), deadline = t0 + (opts.maxMs || 5000);
+    const per = opts.perNodes || 20000, maxCand = opts.maxCandidates || 14;
+    const pri = (m) => {
+      if (m.to.z === FOUND) return 0;
+      if (m.to.z === FREE) return 30;
+      let p = m.from.z === FREE ? 18 : 10;
+      if (m.from.z === COL && st.cols[m.from.i].length === m.n) p -= 4;  // empties a column
+      if (st.cols[m.to.i].length === 0) p += 3;                          // spends an empty column
+      return p;
+    };
+    P = PORTFOLIO[0];
+    // Moves that still win but no player would suggest: a card that could go home but doesn't,
+    // or one that already sits on a proper parent being shuffled sideways.
+    const silly = (m) => {
+      if (m.to.z === FOUND) return false;
+      const col = m.from.z === COL ? st.cols[m.from.i] : null;
+      const first = col ? col[col.length - m.n] : st.free[m.from.i];
+      if (m.n === 1 && st.found[first & 3] === (first >> 2)) return true;
+      return !!col && col.length > m.n && FC.canStack(col[col.length - m.n - 1], first);
+    };
+    const cands = FC.listMoves(st).filter((m) => !(avoid && sameMove(st, m, avoid)) && !silly(m)).map((m) => {
+      const child = FC.apply(st, m);
+      return { m: m, child: child, score: pri(m) + heur(normalize(fromUi(child))) * 0.01 };
+    }).sort((a, b) => a.score - b.score).slice(0, maxCand);
+    let nodes = 0;
+    for (const c of cands) {
+      if (Date.now() > deadline) break;
+      const r = solve(c.child, { maxNodes: per, maxMs: Math.max(60, deadline - Date.now()) });
+      nodes += r.nodes;
+      if (r.status === 'solved') return { status: 'solved', move: c.m, moves: r.moves, nodes: nodes, ms: Date.now() - t0 };
+    }
+    return { status: 'none', nodes: nodes, ms: Date.now() - t0 };
+  }
+
   FC.solve = solve;
+  FC.solveAlternative = solveAlternative;
   if (typeof module !== 'undefined' && module.exports) module.exports = FC;
 })(typeof self !== 'undefined' ? self : globalThis);

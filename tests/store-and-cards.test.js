@@ -5,13 +5,42 @@ require('../www/js/cards.js');
 require('../www/js/store.js');
 const S = FC.store;
 
-test('every card has artwork with the right rank and no gaps', () => {
-  for (let c = 0; c < 52; c++) {
-    const svg = FC.cardSVG(c);
-    assert.ok(svg.startsWith('<svg') && !svg.includes('undefined') && !svg.includes('NaN'), 'card ' + c);
-    assert.ok(svg.includes('>' + FC.RANKS[c >> 2] + '<'), 'rank label of card ' + c);
+const STYLES = ['modern', 'classic', 'jumbo'];
+
+test('every card has artwork in every face style, with the right rank and no gaps', () => {
+  for (const style of STYLES) {
+    for (let c = 0; c < 52; c++) {
+      const svg = FC.cardSVG(c, style);
+      assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), style + ' card ' + c);
+      assert.ok(!svg.includes('undefined') && !svg.includes('NaN') && !svg.includes('null'), style + ' card ' + c);
+      assert.ok(svg.includes('>' + FC.RANKS[c >> 2] + '<'), style + ' rank label of card ' + c);
+    }
   }
   assert.equal((FC.SPRITE.match(/<symbol id="s-/g) || []).length, 4);
+});
+
+test('card artwork only refers to symbols that exist in the sprite', () => {
+  const defined = new Set([...FC.SPRITE.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+  for (const style of STYLES) {
+    for (let c = 0; c < 52; c++) {
+      for (const m of FC.cardSVG(c, style).matchAll(/href="#([^"]+)"/g)) assert.ok(defined.has(m[1]), style + ' card ' + c + ' uses missing #' + m[1]);
+    }
+  }
+});
+
+test('court cards carry figure art in Classic and Jumbo, plain pips on number cards', () => {
+  const king = 12 * 4 + 2, seven = 6 * 4 + 3;
+  for (const style of ['classic', 'jumbo']) {
+    assert.ok(/#court-K/.test(FC.cardSVG(king, style)), style + ' king has a figure');
+    assert.ok(!/#court-/.test(FC.cardSVG(seven, style)), style + ' seven has no figure');
+  }
+  assert.notEqual(FC.cardSVG(king, 'classic'), FC.cardSVG(king, 'jumbo'));
+  assert.notEqual(FC.cardSVG(king, 'classic'), FC.cardSVG(king, 'modern'));
+});
+
+test('the default style is Classic and an unknown style falls back safely', () => {
+  assert.equal(FC.cardStyle, 'classic');
+  assert.equal(FC.cardSVG(5), FC.cardSVG(5, 'classic'));
 });
 
 test('validState accepts a fresh deal and rejects damaged saves', () => {

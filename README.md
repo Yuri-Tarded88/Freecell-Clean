@@ -5,11 +5,13 @@ An offline FreeCell for Android that plays in portrait or landscape, with a dark
 ## What's in the game
 
 - **Deals are numbered like classic Windows FreeCell** (1 – 1,000,000). Every deal from 1 to 32,000 can be won except #11982. Tap the deal number to replay one.
-- **Hint** runs a real solver in a background thread. It highlights the card to move (brass) and where it goes (mint). If you follow the hint, the next hints are instant. If you wander off the solution it re-solves from where you are, and says so when a position can no longer be won.
+- **Hint** runs a real solver in a background thread and shows **two options, one after the other**: option 1 is the best move, option 2 is a different, sensible move that still keeps the game winnable. Each is marked with a numbered badge (the card to move glows brass, where it goes glows mint) and a ghost copy of the card glides from one to the other. Press Hint again to flip between the two. If you follow the best move the next hints are instant; if you wander off the solution it re-solves from where you are, and says so when a position can no longer be won.
 - **Undo** is unlimited and survives closing the app.
 - **Portrait and landscape**: the board rearranges itself when you turn the phone (in landscape the free cells sit on the left, the foundations on the right and the columns fill the middle, so the cards get bigger). Settings → **Screen** can follow your phone's rotation (Auto), or lock the game to Portrait or Landscape even when your phone's rotation lock is on.
 - **Moves**: drag a card or a run, or just tap it and it goes to the best place (foundation → column → free cell). Sequences move together within the usual (free cells + 1) × 2^(empty columns) limit. Safe cards go to the foundations automatically (switch off in Settings), and a deal that is trivially won finishes itself.
 - **Statistics**: played, won, lost, win rate, streaks, best time, fewest moves, average win time, hints and undos used, and the last 12 deals.
+- **Card faces** (Settings → Card faces): **Classic** (pure white, a tall index with the suit stacked underneath, big pips that show in every overlapped card, and drawn king, queen and jack figures), **Jumbo** (an extra-large rank and suit on every card, the easiest to read on a small screen) and **Modern** (ivory with a serif index).
+- **Full screen** hides the status bar and navigation buttons while you play (swipe from the edge to peek at them). Settings → Full screen switches it off.
 - **Table**: five built-in tables or **your own photo** (Settings → Photo). Photos are shrunk and stored on the phone, with Dim and Blur sliders so the cards stay readable.
 - Optional **four-colour suits** and **dark cards**.
 - Fully offline. The app has no analytics and makes no network requests.
@@ -68,16 +70,16 @@ If the workflow cannot create the release, check **Settings → Actions → Gene
 
 ```
 www/                 the game (this is what ends up in the APK)
-  index.html  css/style.css  fonts/ (Fraunces, SIL OFL)
+  index.html  css/style.css  fonts/ (Fraunces and Barlow Condensed, SIL OFL)
   js/rules.js        FreeCell rules, deal numbering, auto-move logic (pure, tested)
   js/solver.js       hint solver (weighted best-first search, runs in solver-worker.js)
-  js/cards.js        suit shapes, pip layouts and face cards as SVG
+  js/cards.js        suit shapes, pip layouts, court figures and the three card-face styles, all as SVG
   js/layout.js       where every slot goes in portrait and landscape (pure maths, tested)
   js/store.js        settings, saved game and statistics (localStorage), photo (IndexedDB)
   js/ui.js           board layout, dragging, hint highlights
   js/app.js          game flow, dialogs, undo, hints, statistics
 android/             the Capacitor Android project (committed; `cap sync` refreshes the web copy)
-                     FreeCellScreenPlugin.java is the small plugin behind Settings → Screen
+                     FreeCellScreenPlugin.java is the small plugin behind Settings → Screen and Full screen
 tests/               node:test suites  (npm test)
 tools/               serve.js (dev server), make-icons.js (regenerate icons), bench-solver.js
 ci/debug.keystore    fallback signing key (see Signing)

@@ -13,11 +13,14 @@
     { id: 'slate', name: 'Slate', css: 'linear-gradient(160deg, #343c45, #171b20)' },
     { id: 'black', name: 'Black', css: 'linear-gradient(#000, #000)' }
   ];
-  const DEFAULTS = { autoMove: true, fourColor: false, darkCards: false, bg: 'felt', dim: 0, blur: 0, orientation: 'auto' };
+  const DEFAULTS = { autoMove: true, fourColor: false, darkCards: false, bg: 'felt', dim: 0, blur: 0, orientation: 'auto', cardStyle: 'classic', fullscreen: true };
+  const CARD_STYLES = [['classic', 'Classic'], ['jumbo', 'Jumbo'], ['modern', 'Modern']];
   let settings = Object.assign({}, DEFAULTS, LS.get('settings', {}));
+  if (!CARD_STYLES.some((c) => c[0] === settings.cardStyle)) settings.cardStyle = DEFAULTS.cardStyle;
   let stats = Store.loadStats();
-  let game = null, busy = false, autoTimer = 0, plan = null, thinking = false;
-  let tickStart = 0, hintTimer = 0, toastTimer = 0, worker = null, solveId = 0, photoUrl = null;
+  let game = null, busy = false, autoTimer = 0, thinking = false;
+  let tickStart = 0, toastTimer = 0, photoUrl = null;
+  let plans = [], hintRun = null, altCache = null, workers = [], epoch = 0, reqId = 0;
   const modals = [];
 
   // ---- helpers -----------------------------------------------------------------------------
@@ -108,6 +111,12 @@
     try { Promise.resolve(ScreenPlugin.setMode({ mode: settings.orientation })).catch(() => {}); } catch (e) { /* ignore */ }
   }
 
+  // Full screen hides the status bar and navigation buttons (swipe from the edge to peek at them).
+  function applyFullscreen() {
+    if (!ScreenPlugin) return;
+    try { Promise.resolve(ScreenPlugin.setFullscreen({ enabled: !!settings.fullscreen })).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+
   // ---- HUD / buttons -----------------------------------------------------------------------
   function hud() {
     const no = $('#gameNo');
@@ -123,6 +132,7 @@
   function setThinking(on) { thinking = on; $('#btnHint').classList.toggle('busy', on); }
 
   // ---- settings / look ---------------------------------------------------------------------
+  const applyStyle = () => Board.setStyle(settings.cardStyle);
   function applyLook() {
     document.body.classList.toggle('fourcolor', settings.fourColor);
     document.body.classList.toggle('darkcards', settings.darkCards);
@@ -179,7 +189,9 @@
         (ScreenPlugin ? '<div class="row stack"><span><b>Screen</b><small>Auto follows your phone’s rotation setting</small></span><div class="seg" id="sOri"></div></div>' : '') +
         sw('sAuto', 'Auto-move to foundation', 'Plays cards that are safely out of the way') +
         sw('s4c', 'Four-colour suits', 'Green clubs, blue diamonds') +
-        sw('sDark', 'Dark cards', 'Charcoal card faces') + '</div>' +
+        sw('sDark', 'Dark cards', 'Charcoal card faces') +
+        (ScreenPlugin ? sw('sFull', 'Full screen', 'Hides the status bar and navigation buttons') : '') + '</div>' +
+        '<h3>Card faces</h3><div class="faces" id="faces"></div>' +
         '<h3>Table</h3><div class="swatches" id="swatches"></div>' +
         '<div class="photo-actions"><button class="btn small" id="pickPhoto">Choose photo…</button><button class="btn small ghost" id="rmPhoto">Remove photo</button></div>' +
         '<input type="file" id="fileBg" accept="image/*" hidden>' +
@@ -188,8 +200,20 @@
         '<p class="about">FreeCell ' + VERSION + ' · plays fully offline · no ads, no tracking</p>',
       actions: [{ label: 'Done', kind: 'primary' }],
       onOpen: (w) => {
-        const check = (sel, key) => { const i = $(sel, w); i.checked = !!settings[key]; i.onchange = () => { settings[key] = i.checked; saveSettings(); applyLook(); }; };
-        check('#sAuto', 'autoMove'); check('#s4c', 'fourColor'); check('#sDark', 'darkCards');
+        const check = (sel, key, after) => { const i = $(sel, w); if (!i) return; i.checked = !!settings[key]; i.onchange = () => { settings[key] = i.checked; saveSettings(); applyLook(); if (after) after(); }; };
+        check('#sAuto', 'autoMove'); check('#s4c', 'fourColor'); check('#sDark', 'darkCards'); check('#sFull', 'fullscreen', applyFullscreen);
+        const faces = $('#faces', w);
+        CARD_STYLES.forEach((cs) => {
+          const b = document.createElement('button');
+          b.className = 'face' + (settings.cardStyle === cs[0] ? ' on' : '');
+          b.setAttribute('aria-label', cs[1] + ' card faces');
+          b.innerHTML = '<span class="fan cs-' + cs[0] + '">' + [50, 27].map((c, k) => '<span class="card s' + (c & 3) + '" style="left:' + k * 27 + 'px">' + FC.cardSVG(c, cs[0]) + '</span>').join('') + '</span><em>' + cs[1] + '</em>';
+          b.onclick = () => {
+            settings.cardStyle = cs[0]; saveSettings(); applyStyle();
+            faces.querySelectorAll('.face').forEach((x) => x.classList.toggle('on', x === b));
+          };
+          faces.appendChild(b);
+        });
         const range = (sel, key) => { const i = $(sel, w); i.value = settings[key]; i.oninput = () => { settings[key] = +i.value; applyBackground(); }; i.onchange = saveSettings; };
         range('#sDim', 'dim'); range('#sBlur', 'blur');
         const ori = $('#sOri', w);
@@ -237,7 +261,7 @@
 
   // ---- game flow ---------------------------------------------------------------------------
   function startGame(number) {
-    clearTimeout(autoTimer); autoTimer = 0; cancelSolve(); Board.clearHint(); plan = null;
+    clearTimeout(autoTimer); autoTimer = 0; cancelHint(); plans = []; altCache = null;
     if (game) stopClock();
     game = { number: number, state: FC.newState(FC.deal(number)), history: [], moves: 0, elapsed: 0, started: false, hints: 0, undos: 0, won: false, counted: false };
     tickStart = 0;
@@ -289,7 +313,7 @@
 
   function doMove(mv, auto) {
     if (!game || FC.check(game.state, mv)) return; // never apply an illegal (for example stale) move
-    if (!auto) { cancelSolve(); Board.clearHint(); clearTimeout(hintTimer); $('#toast').classList.remove('show'); }
+    if (!auto) cancelHint();
     if (!game.started) { game.started = true; startClock(); }
     if (!auto) game.history.push({ state: game.state, moves: game.moves });
     game.state = FC.apply(game.state, mv);
@@ -315,7 +339,7 @@
     if (!game || game.won) return;
     if (!game.history.length) { toast('Nothing to undo'); return; }
     if (busy && !autoTimer) return;
-    clearTimeout(autoTimer); autoTimer = 0; lock(false); cancelSolve(); Board.clearHint();
+    clearTimeout(autoTimer); autoTimer = 0; lock(false); cancelHint();
     const h = game.history.pop();
     game.state = h.state; game.moves = h.moves; game.undos++; stats.undos++;
     Board.layout(game.state);
@@ -387,24 +411,39 @@
     }[res.fail];
     if (msg) toast(msg);
   }
-  function onBlank() { Board.clearHint(); clearTimeout(hintTimer); }
+  function onBlank() { if (hintRun || thinking) cancelHint(); }
 
   // ---- hint --------------------------------------------------------------------------------
+  // Hint shows the best move (option 1) with a gliding ghost card, then a second option when there is one.
+  // Both are moves after which the solver can still win. Pressing Hint again flips between the two.
   function cancelSolve() {
-    solveId++;
-    if (worker) { worker.terminate(); worker = null; }
+    epoch++;
+    workers.forEach((w) => w.terminate());
+    workers = [];
     setThinking(false);
   }
-  function solveAsync(state) {
-    const id = ++solveId;
+  function cancelHint() {
+    if (hintRun) clearTimeout(hintRun.timer);
+    hintRun = null;
+    Board.clearHint();
+    cancelSolve();
+    $('#toast').classList.remove('show');
+  }
+  // runs the solver in a Web Worker (or on the main thread if workers are unavailable); resolves null if cancelled
+  function runWorker(msg, syncFn) {
+    const my = epoch, id = ++reqId;
     return new Promise((resolve) => {
-      const sync = () => setTimeout(() => resolve(id === solveId ? FC.solve(state, { maxNodes: 90000, maxMs: 4000 }) : null), 30);
+      const done = (r) => resolve(my === epoch ? r : null);
+      const sync = () => setTimeout(() => done(syncFn()), 30);
+      let w = null;
+      const drop = () => { if (w) { w.terminate(); workers = workers.filter((x) => x !== w); } };
       try {
-        worker = new Worker('js/solver-worker.js');
-        worker.onmessage = (e) => { if (e.data.id === id) resolve(e.data.result); };
-        worker.onerror = () => { if (worker) { worker.terminate(); worker = null; } sync(); };
-        worker.postMessage({ id: id, state: state, maxNodes: 400000, maxMs: 9000 });
-      } catch (e) { worker = null; sync(); }
+        w = new Worker('js/solver-worker.js');
+        workers.push(w);
+        w.onmessage = (e) => { if (e.data.id === id) { drop(); done(e.data.result); } };
+        w.onerror = () => { drop(); sync(); };
+        w.postMessage(Object.assign({ id: id }, msg));
+      } catch (e) { drop(); sync(); }
     });
   }
   function buildPlan(st, moves, partial) {
@@ -413,15 +452,18 @@
     for (const m of moves) { cur = FC.apply(cur, m); states.push(cur); keys.push(FC.exactKey(cur)); }
     return { moves: moves, states: states, keys: keys, partial: partial };
   }
-  // still on the cached solution? then the next hint is instant
+  // still on a cached winning line? then the next hint is instant
   function fromPlan(st) {
-    if (!plan) return null;
-    const i = plan.keys.indexOf(FC.exactKey(st));
-    if (i < 0 || i >= plan.moves.length) { plan = null; return null; }
-    const m = plan.moves[i], r = { from: { z: m.from.z, i: m.from.i }, to: { z: m.to.z, i: m.to.i }, n: m.n };
-    if (m.from.z === FREE) r.from.i = st.free.indexOf(plan.states[i].free[m.from.i]);
-    if (m.to.z === FREE) r.to.i = st.free.indexOf(-1);
-    return FC.check(st, r) ? null : r;
+    const key = FC.exactKey(st);
+    for (const p of plans) {
+      const i = p.keys.indexOf(key);
+      if (i < 0 || i >= p.moves.length) continue;
+      const m = p.moves[i], r = { from: { z: m.from.z, i: m.from.i }, to: { z: m.to.z, i: m.to.i }, n: m.n };
+      if (m.from.z === FREE) r.from.i = st.free.indexOf(p.states[i].free[m.from.i]);
+      if (m.to.z === FREE) r.to.i = st.free.indexOf(-1);
+      if (!FC.check(st, r)) return { mv: r, partial: p.partial };
+    }
+    return null;
   }
   function describe(st, mv) {
     const first = mv.from.z === COL ? st.cols[mv.from.i][st.cols[mv.from.i].length - mv.n] : st.free[mv.from.i];
@@ -431,29 +473,85 @@
     const d = st.cols[mv.to.i];
     return d.length ? 'Move ' + what + ' onto ' + FC.cardLabel(d[d.length - 1]) : 'Move ' + what + ' to the empty column';
   }
+  function showOpt(i) {
+    const run = hintRun;
+    if (!run) return;
+    clearTimeout(run.timer);
+    run.shown = i;
+    const o = run.opts[i];
+    Board.showHint(run.st, o.mv, i + 1);
+    Board.demoMove(run.st, o.mv, 2);
+    toast('<span class="opt">' + (i + 1) + '</span>' + (o.partial ? 'Best guess' : i === 0 ? 'Best move' : 'Also works') + ': ' + describe(run.st, o.mv), 8000);
+    run.timer = setTimeout(autoAdvance, 3500);
+  }
+  function endHintLater() {
+    const run = hintRun;
+    if (!run) return;
+    clearTimeout(run.timer);
+    run.timer = setTimeout(cancelHint, 5000);
+  }
+  function autoAdvance() {
+    const run = hintRun;
+    if (!run) return;
+    if (run.shown === 0) {
+      if (run.opts[1]) { showOpt(1); return; }
+      if (run.altPending) { run.waiting = true; return; } // show it the moment it is ready
+    }
+    endHintLater();
+  }
+  function cycleHint() {
+    const run = hintRun;
+    if (run.opts.length > 1) showOpt((run.shown + 1) % run.opts.length);
+    else if (run.altPending) toast('Still looking for another option…', 2200);
+    else showOpt(0);
+  }
+  // look for a second, different move that still wins (runs while option 1 is on screen)
+  async function findAlt(run, st, avoid) {
+    run.altPending = true;
+    const key = FC.exactKey(st);
+    let alt = altCache && altCache.key === key ? altCache.alt : undefined;
+    if (alt === undefined) {
+      const res = await runWorker({ op: 'alt', state: st, avoid: avoid, maxMs: 6000, perNodes: 20000, maxCandidates: 14 },
+        () => FC.solveAlternative(st, avoid, { maxMs: 2500, perNodes: 8000, maxCandidates: 8 }));
+      if (!res || hintRun !== run) return; // cancelled, or the hint was dismissed meanwhile
+      alt = res.status === 'solved' ? res : null;
+      altCache = { key: key, alt: alt };
+    }
+    run.altPending = false;
+    if (alt) {
+      plans.push(buildPlan(st, [alt.move].concat(FC.planToMoves(FC.apply(st, alt.move), alt.moves)), false));
+      if (plans.length > 3) plans.shift();
+      run.opts.push({ mv: alt.move, partial: false });
+    }
+    if (run.waiting) {
+      run.waiting = false;
+      if (alt) showOpt(1);
+      else { toast('I couldn’t find a second sensible option.', 3600); endHintLater(); }
+    }
+  }
   async function hint() {
-    if (!game || game.won || busy || thinking) return;
-    onBlank();
+    if (!game || game.won || busy) return;
     const st = game.state;
-    let mv = fromPlan(st), prefix = '';
-    if (!mv) {
+    if (hintRun && hintRun.st === st) { cycleHint(); return; }
+    if (thinking) return;
+    cancelHint();
+    let found = fromPlan(st);
+    if (!found) {
       setThinking(true);
       toast('Looking for a winning line…', 12000);
-      const mine = solveId + 1;
-      const res = await solveAsync(st);
-      if (!res || mine !== solveId || game.state !== st) return;
+      const res = await runWorker({ op: 'solve', state: st, maxNodes: 400000, maxMs: 9000 }, () => FC.solve(st, { maxNodes: 90000, maxMs: 4000 }));
       setThinking(false);
+      if (!res || game.state !== st) return;
       if (res.status === 'unsolvable') { toast('This position can’t be won any more. Try undoing a few moves.', 4800); return; }
       if (!res.moves.length) { toast('No moves available.'); return; }
-      plan = buildPlan(st, FC.planToMoves(st, res.moves), res.status !== 'solved');
-      mv = plan.moves[0];
+      const p = buildPlan(st, FC.planToMoves(st, res.moves), res.status !== 'solved');
+      plans = [p];
+      found = { mv: p.moves[0], partial: p.partial };
     }
-    if (plan && plan.partial) prefix = 'Best guess: ';
     game.hints++; stats.hints++; saveStats();
-    Board.showHint(st, mv);
-    toast(prefix + describe(st, mv), 5000);
-    clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => Board.clearHint(), 6000);
+    hintRun = { st: st, opts: [found], shown: -1, altPending: false, waiting: false, timer: 0 };
+    showOpt(0);
+    if (!found.partial) findAlt(hintRun, st, found.mv);
   }
 
   // ---- statistics --------------------------------------------------------------------------
@@ -484,8 +582,10 @@
   function init() {
     document.body.insertAdjacentHTML('afterbegin', FC.SPRITE);
     Board.init($('#board'), { onTap: onTap, onMove: (mv) => doMove(mv, false), onFail: onFail, onBlank: onBlank });
+    applyStyle();
     applyLook();
     applyOrientation();
+    applyFullscreen();
     applyBackground();
     loadPhoto().then(() => {
       if (settings.bg === 'photo' && !photoUrl) { settings.bg = 'felt'; saveSettings(); } // photo vanished (storage cleared)
@@ -497,7 +597,7 @@
     $('#btnStats').onclick = showStats;
     $('#btnSettings').onclick = showSettings;
     $('#gameBtn').onclick = () => { if (!busy) askNumber(); };
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); save(); } else startClock(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); save(); } else { startClock(); applyFullscreen(); } });
     window.addEventListener('pagehide', () => { stopClock(); save(); });
     Board.resize();
     if (restore()) {
